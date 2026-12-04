@@ -165,6 +165,8 @@ async def _stream_and_restore(
                         if pending_delta_prefix:
                             content = pending_delta_prefix + content
                             pending_delta_prefix = ""
+                        for token in sorted(mapping, key=len, reverse=True):
+                            content = content.replace(token, mapping[token])
 
                         # A placeholder may be split across successive SSE delta events.
                         for token in mapping:
