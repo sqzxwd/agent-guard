@@ -18,7 +18,7 @@ class SecretRedactor:
     GOOGLE_AI_PATTERN = re.compile(r"\bAIza[0-9A-Za-z\-_]{32,40}\b")
     AWS_ACCESS_KEY_PATTERN = re.compile(r"\b(?:AKIA|ASIA|AROA|AIPA)[0-9A-Z]{16}\b")
     AWS_SECRET_KEY_PATTERN = re.compile(
-        r"(?i)\b(?:aws_secret_access_key|aws_secret|aws_key)\s*[:=]\s*['""]?([A-Za-z0-9/+=]{40})['""]?"
+        r"""(?i)\b(?:aws_secret_access_key|aws_secret|aws_key)\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})["']?"""
     )
     JWT_PATTERN = re.compile(
         r"\beyJ[a-zA-Z0-9_\-]{10,}\.[a-zA-Z0-9_\-]{10,}\.[a-zA-Z0-9_\-]{10,}\b"
@@ -33,10 +33,10 @@ class SecretRedactor:
     )
 
     ENV_LINE_PATTERN = re.compile(
-        r"(?m)^[ \t]*((?:export[ \t]+)?)([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(['""]?)(.+?)\3[ \t]*(?:\r?\n|$)"
+        r"""(?m)^[ \t]*((?:export[ \t]+)?)([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(["']?)(.+?)\3[ \t]*(?:\r?\n|$)"""
     )
     INLINE_ENV_PATTERN = re.compile(
-        r"(?:\b|(?<=[\s,;]))([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(['""]?)(.+?)\2(?=[\s,;]|$)"
+        r"""(?:\b|(?<=[\s,;]))([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(["']?)(.+?)\2(?=[\s,;]|$)"""
     )
     SENSITIVE_NAME_PATTERN = re.compile(
         r"(?:SECRET|TOKEN|PASSWORD|PASS|AUTH|CREDENTIAL|PRIVATE|(?:^|_)KEY(?:_|$))",
