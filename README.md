@@ -1,5 +1,5 @@
 # 🛡️ AgentGuard
-### AI Agent Firewall & Cost Guard
+### AI Agent Firewall & Loop Guard
 
 A lightweight local HTTP proxy that adds loop detection and pattern-based secret redaction to OpenAI-compatible chat-completion traffic.
 
@@ -43,7 +43,7 @@ Or run from the source checkout:
 python -m src.cli start --port 8085 --upstream https://api.openai.com
 ~~~
 
-The local proxy listens on http://127.0.0.1:8085. Configure an OpenAI-compatible client to use http://127.0.0.1:8085/v1 as its API base URL.
+The local proxy listens on http://127.0.0.1:8085. Open http://127.0.0.1:8085/dashboard for live metrics and recent activity. Configure an OpenAI-compatible client to use http://127.0.0.1:8085/v1 as its API base URL.
 
 ## Session-aware loop detection
 
@@ -62,14 +62,17 @@ Cross-request detection is enabled only when this header is present. The ID is h
 | POST | /v1/chat/completions | Detect loops, redact request secrets and proxy upstream |
 | GET | /health | Basic health and aggregate counters |
 | GET | /stats | Active filters, repeat threshold and aggregate counters |
+| GET | /events | Recent event metadata (no prompts or secret values) |
+| GET | /dashboard | Local live metrics dashboard |
 
 ## Security notes and limitations
 
 - Secret detection is pattern-based. It cannot guarantee identification of every credential format or every secret embedded in arbitrary data.
 - Sensitive JSON keys cause their string values to be masked even when the value does not match a known token format.
 - Placeholders are restored in the model response. This preserves local-client compatibility, but it means the local agent can receive the original secret. AgentGuard should not be treated as a control that prevents local tools from accessing that secret.
+- The dashboard event feed stores only event type, model name, HTTP status, timestamp and redaction count; it does not store prompts or secret values.
 - The proxy only protects traffic routed through it. It currently does not intercept tool execution itself, provide a human approval queue, or secure every agent protocol.
-- Keep the proxy bound to localhost. Do not expose it directly to an untrusted network.
+- Keep the proxy bound to localhost. The dashboard and metrics endpoints do not include authentication; do not expose them directly to an untrusted network.
 - AgentGuard is an early-stage developer tool, not a certified security product. Do not rely on it as the only control protecting production credentials.
 
 ## Development
