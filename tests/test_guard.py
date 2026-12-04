@@ -515,11 +515,16 @@ def test_proxy_rejects_non_array_messages():
     assert response.json()["detail"] == "'messages' must be a JSON array"
 
 
-def test_proxy_returns_503_without_initialized_client():
-    response = TestClient(app).post(
-        "/v1/chat/completions",
-        json={"model": "gpt-4o", "messages": [{"role": "user", "content": "hello"}]},
-    )
+@pytest.mark.anyio
+async def test_proxy_returns_503_without_initialized_client():
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.post(
+            "/v1/chat/completions",
+            json={"model": "gpt-4o", "messages": [{"role": "user", "content": "hello"}]},
+        )
     assert response.status_code == 503
 
 
