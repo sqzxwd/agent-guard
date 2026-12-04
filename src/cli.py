@@ -20,7 +20,7 @@ from src.proxy import state
 
 cli_app = typer.Typer(
     name="agent-guard",
-    help="Local lightweight proxy-firewall for AI agents protecting against secret leaks and infinite loops.",
+    help="Local lightweight proxy-firewall for AI agents with loop detection and secret redaction.",
     no_args_is_help=False,
 )
 
@@ -33,6 +33,7 @@ def render_dashboard(host: str, port: int, upstream: str) -> None:
     table.add_column("Details", style="white")
     table.add_row("Proxy Address", f"[bold green]http://{host}:{port}[/bold green]")
     table.add_row("Upstream API", f"[bold yellow]{upstream}[/bold yellow]")
+    table.add_row("Web Dashboard", f"[bold cyan]http://{host}:{port}/dashboard[/bold cyan]")
     table.add_row("Status", "[bold green]ONLINE[/bold green] (Listening for /v1/chat/completions)")
     table.add_row("", "")
     table.add_row(
