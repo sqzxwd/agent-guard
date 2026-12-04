@@ -1,9 +1,9 @@
 [project]
 name = "agent-guard"
-version = "0.1.0"
-description = "Local lightweight proxy-firewall for AI agents protecting against secret leaks and infinite loops"
+version = "0.2.0"
+description = "Local AI-agent proxy firewall with loop detection, secret redaction, and observability"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.10"
 authors = [
     { name = "AgentGuard Team" }
 ]
@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
-agent-guard = "src.cli:app"
+agent-guard = "src.cli:cli_app"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
