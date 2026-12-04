@@ -97,11 +97,25 @@ def _clean_headers(headers: dict[str, str]) -> dict[str, str]:
     return {key: value for key, value in headers.items() if key.lower() not in excluded}
 
 
+def _restore_json_value(value: Any, mapping: dict[str, str]) -> Any:
+    """Restore placeholders recursively in parsed JSON without corrupting escaping."""
+    if isinstance(value, str):
+        restored = value
+        for token in sorted(mapping, key=len, reverse=True):
+            restored = restored.replace(token, mapping[token])
+        return restored
+    if isinstance(value, list):
+        return [_restore_json_value(item, mapping) for item in value]
+    if isinstance(value, dict):
+        return {key: _restore_json_value(item, mapping) for key, item in value.items()}
+    return value
+
+
 async def _stream_and_restore(
     upstream_resp: httpx.Response,
     mapping: dict[str, str],
 ) -> AsyncGenerator[str, None]:
-    """Restore redacted values in JSON/SSE chunks without breaking split tokens."""
+    """Restore redacted values in SSE JSON events while preserving valid JSON."""
     buffer = ""
     pending_delta_prefix = ""
     try:
@@ -109,54 +123,89 @@ async def _stream_and_restore(
             if not mapping:
                 yield chunk
                 continue
-            buffer += chunk
+
+            buffer += chunk.replace("\r\n", "\n")
             while "\n\n" in buffer:
                 event_str, buffer = buffer.split("\n\n", 1)
-                event_stripped = event_str.strip()
-                if not event_stripped:
-                    yield "\n\n"
-                    continue
-                if event_stripped == "data: [DONE]":
+                lines = event_str.split("\n")
+                data_lines = [line[5:].lstrip() for line in lines if line.startswith("data:")]
+
+                if not data_lines:
                     yield f"{event_str}\n\n"
                     continue
 
-                for token in sorted(mapping, key=len, reverse=True):
-                    event_str = event_str.replace(token, mapping[token])
+                raw_data = "\n".join(data_lines)
+                if raw_data.strip() == "[DONE]":
+                    if pending_delta_prefix:
+                        tail_payload = {"choices": [{"delta": {"content": pending_delta_prefix}}]}
+                        yield f"data: {json.dumps(tail_payload)}\n\n"
+                        pending_delta_prefix = ""
+                    yield f"{event_str}\n\n"
+                    continue
 
-                if event_stripped.startswith("data: "):
-                    try:
-                        payload = json.loads(event_stripped[6:].strip())
+                try:
+                    payload = json.loads(raw_data)
+                except (TypeError, ValueError):
+                    # Do not perform raw substitutions in malformed JSON: they can
+                    # introduce quotes or backslashes and make the event even less safe.
+                    yield f"{event_str}\n\n"
+                    continue
+
+                payload = _restore_json_value(payload, mapping)
+                choices = payload.get("choices", []) if isinstance(payload, dict) else []
+                if isinstance(choices, list):
+                    for choice in choices:
+                        if not isinstance(choice, dict):
+                            continue
+                        delta = choice.get("delta", {})
+                        if not isinstance(delta, dict) or not isinstance(delta.get("content"), str):
+                            continue
+
+                        content = delta["content"]
+                        if pending_delta_prefix:
+                            content = pending_delta_prefix + content
+                            pending_delta_prefix = ""
+
+                        # A placeholder may be split across successive SSE delta events.
+                        for token in mapping:
+                            for length in range(len(token) - 1, 0, -1):
+                                prefix = token[:length]
+                                if content.endswith(prefix):
+                                    pending_delta_prefix = prefix
+                                    content = content[:-length]
+                                    break
+                            if pending_delta_prefix:
+                                break
+                        delta["content"] = content
+
+                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+        if buffer.strip():
+            # A final unterminated SSE frame is uncommon, but process it without
+            # dropping data. Keep malformed frames unchanged.
+            if mapping:
+                try:
+                    raw_data = "\n".join(
+                        line[5:].lstrip() for line in buffer.split("\n") if line.startswith("data:")
+                    )
+                    payload = json.loads(raw_data)
+                    payload = _restore_json_value(payload, mapping)
+                    if pending_delta_prefix and isinstance(payload, dict):
                         choices = payload.get("choices", [])
-                        if choices and isinstance(choices, list):
+                        if choices and isinstance(choices[0], dict):
                             delta = choices[0].get("delta", {})
                             if isinstance(delta, dict) and isinstance(delta.get("content"), str):
-                                content = delta["content"]
-                                if pending_delta_prefix:
-                                    content = pending_delta_prefix + content
-                                    pending_delta_prefix = ""
-                                for token in sorted(mapping, key=len, reverse=True):
-                                    content = content.replace(token, mapping[token])
-                                for token in mapping:
-                                    for length in range(len(token) - 1, 0, -1):
-                                        prefix = token[:length]
-                                        if content.endswith(prefix):
-                                            pending_delta_prefix = prefix
-                                            content = content[:-length]
-                                            break
-                                    if pending_delta_prefix:
-                                        break
-                                delta["content"] = content
-                                event_str = f"data: {json.dumps(payload)}"
-                    except (TypeError, ValueError, KeyError, IndexError):
-                        pass
-                yield f"{event_str}\n\n"
+                                delta["content"] = pending_delta_prefix + delta["content"]
+                                pending_delta_prefix = ""
+                    yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                except (TypeError, ValueError, KeyError, IndexError):
+                    yield buffer
+            else:
+                yield buffer
 
-        if buffer or pending_delta_prefix:
-            tail = pending_delta_prefix + buffer
-            for token in sorted(mapping, key=len, reverse=True):
-                tail = tail.replace(token, mapping[token])
-            if tail:
-                yield tail
+        if pending_delta_prefix:
+            tail_payload = {"choices": [{"delta": {"content": pending_delta_prefix}}]}
+            yield f"data: {json.dumps(tail_payload)}\n\n"
     finally:
         await upstream_resp.aclose()
 
@@ -229,7 +278,12 @@ async def chat_completions(request: Request) -> Response:
         try:
             response_text = upstream_resp.text
             if mapping:
-                response_text = state.redactor.restore(response_text, mapping)
+                try:
+                    parsed_response = json.loads(response_text)
+                    restored_response = _restore_json_value(parsed_response, mapping)
+                    response_text = json.dumps(restored_response, ensure_ascii=False)
+                except (TypeError, ValueError):
+                    response_text = state.redactor.restore(response_text, mapping)
             content_type = upstream_resp.headers.get("content-type", "application/json")
             return Response(
                 content=response_text.encode("utf-8"),
