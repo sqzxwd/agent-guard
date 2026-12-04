@@ -254,6 +254,7 @@ def reset_proxy_state():
     state.requests_total = 0
     state.secrets_redacted_total = 0
     state.upstream_url = "http://mock-upstream"
+    state.client = None
 
 
 def test_proxy_loop_killer_triggers_429():
