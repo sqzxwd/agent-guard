@@ -255,6 +255,8 @@ def reset_proxy_state():
     state.secrets_redacted_total = 0
     state.upstream_url = "http://mock-upstream"
     state.client = None
+    state.recent_events.clear()
+    state.event_sequence = 0
 
 
 def test_proxy_loop_killer_triggers_429():
@@ -281,6 +283,9 @@ def test_proxy_loop_killer_triggers_429():
         "error": "AgentGuard: loop detected, request killed to save tokens"
     }
     assert state.loops_killed == 1
+    event_response = TestClient(app).get("/events")
+    assert event_response.status_code == 200
+    assert event_response.json()["events"][0]["kind"] == "loop_blocked"
 
 
 def test_proxy_non_streaming_secret_redaction_and_restoration():
@@ -559,3 +564,32 @@ def test_json_response_restores_quoted_secret_without_breaking_json():
     )
     assert response.status_code == 200
     assert response.json()["choices"][0]["message"]["content"] == f"echo {secret}"
+
+
+def test_dashboard_returns_local_control_center_html():
+    response = TestClient(app).get("/dashboard")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "AgentGuard" in response.text
+    assert "/stats" in response.text
+    assert "/events" in response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_event_log_contains_metadata_not_request_payloads():
+    state.record_event(
+        "request_proxied",
+        model="gpt-4o",
+        status_code=200,
+        redactions=2,
+    )
+    response = TestClient(app).get("/events")
+    assert response.status_code == 200
+    event = response.json()["events"][0]
+    assert event["kind"] == "request_proxied"
+    assert event["model"] == "gpt-4o"
+    assert event["status_code"] == 200
+    assert event["redactions"] == 2
+    assert "prompt" not in event
+    assert "secret" not in event
