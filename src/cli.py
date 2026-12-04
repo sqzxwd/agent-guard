@@ -6,7 +6,6 @@ import os
 import sys
 from pathlib import Path
 
-# Ensure workspace root is in sys.path when running cli.py directly
 ROOT_DIR = str(Path(__file__).resolve().parent.parent)
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
@@ -29,42 +28,34 @@ console = Console()
 
 
 def render_dashboard(host: str, port: int, upstream: str) -> None:
-    """Render a beautiful Rich dashboard with status, filters, and metrics."""
     table = Table.grid(padding=(0, 2))
     table.add_column("Category", style="bold cyan", justify="right")
     table.add_column("Details", style="white")
-
     table.add_row("Proxy Address", f"[bold green]http://{host}:{port}[/bold green]")
     table.add_row("Upstream API", f"[bold yellow]{upstream}[/bold yellow]")
     table.add_row("Status", "[bold green]ONLINE[/bold green] (Listening for /v1/chat/completions)")
     table.add_row("", "")
-
-    # Filters section
     table.add_row(
         "Active Filters",
         "[bold cyan]1. SecretRedactor[/bold cyan] [green]ACTIVE[/green]\n"
-        "   └─ OpenAI (sk-*), Anthropic (sk-ant-*), Google AI, AWS, JWT, .env (KEY=VALUE)\n"
+        "   └─ OpenAI, Anthropic, Google AI, AWS, GitHub, Slack, Stripe and JWT\n"
         "[bold cyan]2. LoopDetector[/bold cyan]   [green]ACTIVE[/green]\n"
-        "   └─ 3x Consecutive Tool Calls, Repeating Terminal/Compiler Errors, Cycling Requests",
+        "   └─ Repeated tool calls, errors and session-scoped request cycles",
     )
     table.add_row("", "")
-
-    # Metrics section
     table.add_row(
         "Live Metrics",
         f"• Loops Killed    : [bold red]{state.loops_killed}[/bold red]\n"
         f"• Secrets Masked  : [bold green]{state.secrets_redacted_total}[/bold green]\n"
         f"• Total Requests  : [bold blue]{state.requests_total}[/bold blue]",
     )
-
     panel = Panel(
         table,
-        title="[bold blue]🛡️  AgentGuard Firewall & Loop Killer[/bold blue]",
+        title="[bold blue]🛡️  AgentGuard Firewall & Loop Guard[/bold blue]",
         subtitle="[dim]Press CTRL+C to stop[/dim]",
         border_style="bright_blue",
         padding=(1, 2),
     )
-
     console.print()
     console.print(panel)
     console.print()
