@@ -520,3 +520,36 @@ def test_proxy_returns_503_without_initialized_client():
         json={"model": "gpt-4o", "messages": [{"role": "user", "content": "hello"}]},
     )
     assert response.status_code == 503
+
+
+def test_json_response_restores_quoted_secret_without_breaking_json():
+    secret = 'credential with "quotes" and \\ backslash'
+    placeholder = "[REDACTED_SECRET_1]"
+
+    def mock_upstream_handler(request: httpx.Request) -> httpx.Response:
+        outgoing = json.loads(request.content.decode("utf-8"))
+        assert secret not in json.dumps(outgoing)
+        assert placeholder in json.dumps(outgoing)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{
+                    "message": {
+                        "role": "assistant",
+                        "content": f"echo {placeholder}",
+                    }
+                }]
+            },
+        )
+
+    state.client = httpx.AsyncClient(transport=httpx.MockTransport(mock_upstream_handler))
+    response = TestClient(app).post(
+        "/v1/chat/completions",
+        json={
+            "model": "gpt-4o",
+            "api_key": secret,
+            "messages": [{"role": "user", "content": "hello"}],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["choices"][0]["message"]["content"] == f"echo {secret}"
